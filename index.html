@@ -7,7 +7,7 @@ const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
 async function setup(){
  if(!navigator.serviceWorker)return
  const sw=navigator.serviceWorker
- sw.onmessage=e=>{if(e.data==='video-key'&&e.source.scriptURL===new URL('./sw.js',location.href).href)e.ports[0].postMessage(secret)}
+ sw.onmessage=e=>{if(e.data==='video-key'&&e.source===sw.controller)e.ports[0].postMessage(secret)}
  const reg=await sw.register('./sw.js?v=3')
  if(reg.installing)await new Promise(resolve=>{
  const worker=reg.installing
