@@ -8,12 +8,17 @@ async function setup(){
  if(!navigator.serviceWorker)return
  const sw=navigator.serviceWorker
  sw.onmessage=e=>{if(e.data==='video-key'&&e.source.scriptURL===new URL('./sw.js',location.href).href)e.ports[0].postMessage(secret)}
- await sw.register('./sw.js')
+ const reg=await sw.register('./sw.js?v=3')
+ if(reg.installing)await new Promise(resolve=>{
+ const worker=reg.installing
+ worker.addEventListener('statechange',()=>{if(['activated','redundant'].includes(worker.state))resolve()})
+ })
  await sw.ready
  if(!sw.controller)await new Promise(resolve=>sw.addEventListener('controllerchange',resolve,{once:true}))
  ready=true
 }
-let player,hd=false
+const mobileDevice=navigator.userAgentData?.mobile || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)
+let player,hd=!mobileDevice
 const registration=setup().catch(()=>{})
 const library=new Promise(resolve=>{
  const script=document.createElement('script')
@@ -70,7 +75,7 @@ async function loadMovie(video,f,at=0,resume=false){
  return
  }
  }
- await Promise.race([registration,wait(5000)])
+ await Promise.race([registration,wait(15000)])
  if(id!==version)return
  if(!ready){showStatus('当前浏览器不支持分段播放，请用系统浏览器打开');return}
  video.src='./'+f+(hd?'.mp4':'.m3u8')

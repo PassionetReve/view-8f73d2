@@ -30,9 +30,11 @@ async function serve(e,f,mobile){
  if(pos>end)return new Response(null,{status:416})
  const headers={'Content-Type':'video/mp4','Accept-Ranges':'bytes','Content-Length':end-pos+1,'Cache-Control':'no-store'}
  if(r)headers['Content-Range']='bytes '+pos+'-'+end+'/'+n
- let done=false
+ let done=false,nextPart
  const body=new ReadableStream({async pull(c){
- const part=await readPart(f+Math.floor(pos/size),key)
+ const index=Math.floor(pos/size)
+ const part=(await nextPart)||await readPart(f+index,key)
+ if(!done&&(index+1)*size<=end)nextPart=readPart(f+(index+1),key).catch(()=>null)
  if(done)return
  const start=pos%size,chunk=part.subarray(start,start+end-pos+1)
  pos+=chunk.length
