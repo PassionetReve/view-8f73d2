@@ -1,0 +1,54 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow,noarchive"><meta name="referrer" content="no-referrer"><title>私人试映室</title>
+<body style="background:#151615;color:#f7f2e9"><p id="statusText" style="text-align:center;margin-top:30vh">正在打开试映室…</p>
+<script src="./part.js"></script><script>
+const secret=location.hash.slice(1)
+let ready=false,version=0,objectUrl
+const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+async function setup(){
+ if(!navigator.serviceWorker)return
+ const sw=navigator.serviceWorker
+ sw.onmessage=e=>{if(e.data==='video-key'&&e.source.scriptURL===new URL('./sw.js',location.href).href)e.ports[0].postMessage(secret)}
+ await sw.register('./sw.js')
+ await sw.ready
+ if(!sw.controller)await new Promise(resolve=>sw.addEventListener('controllerchange',resolve,{once:true}))
+ ready=true
+}
+function loadMovie(video,f){
+ version++
+ if(objectUrl)URL.revokeObjectURL(objectUrl)
+ video.dataset.f=f
+ video.dataset.mode='stream'
+ if(ready)video.src='./'+f+'.mp4'
+ else fallback(video)
+}
+async function fallback(video){
+ const id=version,f=video.dataset.f,label=document.getElementById('now')
+ if(video.dataset.mode!=='stream'){label.textContent='无法播放，请用系统浏览器打开';return}
+ video.dataset.mode='buffer'
+ const n=f==='a'?203:61,parts=[]
+ let next=0,count=0
+ try{
+ await Promise.all(Array.from({length:4},async()=>{
+ while(next<n&&id===version){
+ const j=next++
+ parts[j]=await readPart(f+j,secret)
+ if(id===version)label.textContent='兼容模式 · 缓冲中 '+Math.floor(++count/n*100)+'%'
+ }
+ }))
+ if(id!==version)return
+ objectUrl=URL.createObjectURL(new Blob(parts,{type:'video/mp4'}))
+ video.src=objectUrl
+ label.textContent='已就绪，请点击播放'
+ }catch{if(id===version)label.textContent='加载失败，请刷新或用系统浏览器打开'}
+}
+async function start(){
+ if(!/^[a-f0-9]{64}$/.test(secret)){statusText.textContent='请打开含 # 后全部字符的完整分享链接';return}
+ const [data]=await Promise.all([readPart('room',secret),Promise.race([setup().catch(()=>{}),wait(6000)])])
+ const doc=new DOMParser().parseFromString(new TextDecoder().decode(data),'text/html')
+ document.head.append(doc.querySelector('style'))
+ const code=doc.querySelector('script');code.remove()
+ document.body.replaceChildren(...doc.body.childNodes)
+ const s=document.createElement('script');s.textContent=code.textContent;document.body.append(s)
+}
+start().catch(()=>document.body.textContent='未能打开，请检查分享链接是否完整或刷新重试。')
+</script></body></html>
