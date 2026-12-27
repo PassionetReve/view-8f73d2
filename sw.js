@@ -4,11 +4,13 @@ self.onactivate=e=>e.waitUntil(self.clients.claim())
 self.onfetch=e=>{
  const path=new URL(e.request.url)
  if(!path.href.startsWith(self.registration.scope))return
+ const mobile=path.pathname.match(/\/([ab](?:\.m3u8|-init\.mp4|\d+\.m4s))$/)
+ if(mobile){e.respondWith(serve(e,mobile[1],true));return}
  const m=path.pathname.match(/\/([ab])\.mp4$/)
  if(m)e.respondWith(serve(e,m[1]))
 }
-async function serve(e,f){
- const client=await clients.get(e.clientId)
+async function serve(e,f,mobile){
+ const client=(e.clientId&&await clients.get(e.clientId))||(await clients.matchAll()).find(c=>c.url.startsWith(self.registration.scope))
  if(!client)return new Response(null,{status:403})
  const channel=new MessageChannel()
  const key=await new Promise(resolve=>{
@@ -17,6 +19,10 @@ async function serve(e,f){
  setTimeout(()=>resolve(null),4000)
  })
  if(!key)return new Response(null,{status:403})
+ if(mobile){
+ const bytes=await readPart('m'+f.replace(/\.m4s$|\.mp4$/,''),key)
+ return new Response(bytes,{headers:{'Content-Type':f.endsWith('m3u8')?'application/vnd.apple.mpegurl':'video/mp4','Cache-Control':'no-store'}})
+ }
  const n=f==='a'?424456964:126712909, size=2097152
  const r=e.request.headers.get('range')?.match(/^bytes=(\d*)-(\d*)$/)
  let pos=r&&!r[1]?Math.max(0,n-Number(r[2])):Number(r?.[1]||0)

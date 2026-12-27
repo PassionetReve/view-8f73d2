@@ -1,6 +1,6 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow,noarchive"><meta name="referrer" content="no-referrer"><title>私人试映室</title>
 <body style="background:#151615;color:#f7f2e9"><p id="statusText" style="text-align:center;margin-top:30vh">正在打开试映室…</p>
-<script src="./part.js"></script><script>
+<script src="./part.js?v=2"></script><script>
 const secret=location.hash.slice(1)
 let ready=false,version=0,objectUrl
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
@@ -13,37 +13,71 @@ async function setup(){
  if(!sw.controller)await new Promise(resolve=>sw.addEventListener('controllerchange',resolve,{once:true}))
  ready=true
 }
-function loadMovie(video,f){
- version++
- if(objectUrl)URL.revokeObjectURL(objectUrl)
- video.dataset.f=f
- video.dataset.mode='stream'
- if(ready)video.src='./'+f+'.mp4'
- else fallback(video)
+let player,hd=false
+const registration=setup().catch(()=>{})
+const library=new Promise(resolve=>{
+ const script=document.createElement('script')
+ script.onload=script.onerror=()=>resolve()
+ script.src='./hls.light.min.js'
+ document.head.append(script)
+})
+function showStatus(text){document.getElementById('loading').textContent=text}
+function switchQuality(){
+ const video=document.querySelector('video')
+ hd=!hd
+ loadMovie(video,video.dataset.f,video.currentTime,!video.paused)
 }
-async function fallback(video){
- const id=version,f=video.dataset.f,label=document.getElementById('now')
- if(video.dataset.mode!=='stream'){label.textContent='无法播放，请用系统浏览器打开';return}
- video.dataset.mode='buffer'
- const n=f==='a'?203:61,parts=[]
- let next=0,count=0
- try{
- await Promise.all(Array.from({length:4},async()=>{
- while(next<n&&id===version){
- const j=next++
- parts[j]=await readPart(f+j,secret)
- if(id===version)label.textContent='兼容模式 · 缓冲中 '+Math.floor(++count/n*100)+'%'
+async function loadMovie(video,f,at=0,resume=false){
+ const id=++version
+ video.onloadedmetadata=null
+ if(player){player.destroy();player=null}
+ video.pause()
+ video.removeAttribute('src')
+ video.load()
+ video.dataset.f=f
+ video.setAttribute('webkit-playsinline','true')
+ video.setAttribute('x5-playsinline','true')
+ video.onwaiting=()=>showStatus('正在缓冲…')
+ video.oncanplay=video.onplaying=()=>showStatus('')
+ video.onerror=()=>showStatus('播放失败，请点重试或用系统浏览器打开')
+ video.onloadedmetadata=()=>{
+ if(at&&!video.currentTime)video.currentTime=at
+ if(resume)video.play().catch(()=>showStatus('请点播放继续'))
  }
- }))
+ document.getElementById('quality').textContent=hd?'1080p · 高清':'720p · 流畅'
+ document.getElementById('toggle').textContent=hd?'切换到 720p 流畅':'切换到 1080p 高清'
+ showStatus('正在加载…')
+ if(!hd){
+ await Promise.race([library,wait(6000)])
  if(id!==version)return
- objectUrl=URL.createObjectURL(new Blob(parts,{type:'video/mp4'}))
- video.src=objectUrl
- label.textContent='已就绪，请点击播放'
- }catch{if(id===version)label.textContent='加载失败，请刷新或用系统浏览器打开'}
+ if(window.Hls?.isSupported()){
+ class Loader extends Hls.DefaultConfig.loader{
+ load(ctx,config,cb){
+ const url=ctx.url,name='m'+url.split('/').pop().replace(/\.m4s$|\.mp4$/,'')
+ const request={...ctx,url:new URL(name,location.href).href,responseType:'arraybuffer'}
+ super.load(request,config,{...cb,onProgress:undefined,onSuccess:async(r,stats,_,network)=>{
+ try{
+ const bytes=await decryptPart(name,secret,new Uint8Array(r.data))
+ if(id===version)cb.onSuccess({url,data:name.endsWith('m3u8')?new TextDecoder().decode(bytes):bytes.buffer},stats,ctx,network)
+ }catch{cb.onError({code:0,text:'分段读取失败'},ctx,network,stats)}
+ }})
+ }
+ }
+ player=new Hls({loader:Loader,enableWorker:false,startPosition:at,maxBufferLength:18,backBufferLength:12,lowLatencyMode:false})
+ player.on(Hls.Events.ERROR,(_,e)=>{if(e.fatal)showStatus('网络或播放出错，请点重试')})
+ player.loadSource(new URL(f+'.m3u8',location.href).href)
+ player.attachMedia(video)
+ return
+ }
+ }
+ await Promise.race([registration,wait(5000)])
+ if(id!==version)return
+ if(!ready){showStatus('当前浏览器不支持分段播放，请用系统浏览器打开');return}
+ video.src='./'+f+(hd?'.mp4':'.m3u8')
 }
 async function start(){
  if(!/^[a-f0-9]{64}$/.test(secret)){statusText.textContent='请打开含 # 后全部字符的完整分享链接';return}
- const [data]=await Promise.all([readPart('room',secret),Promise.race([setup().catch(()=>{}),wait(6000)])])
+ const data=await readPart('room2',secret)
  const doc=new DOMParser().parseFromString(new TextDecoder().decode(data),'text/html')
  document.head.append(doc.querySelector('style'))
  const code=doc.querySelector('script');code.remove()
